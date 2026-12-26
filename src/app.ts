@@ -1,19 +1,21 @@
-import express, { type ErrorRequestHandler } from "express";
-import { itemsRouter } from "./routes/items.js";
+import Fastify from "fastify";
+import helmet from "@fastify/helmet";
+import { itemsRoutes } from "./routes/items.js";
 
-export const app = express();
+export const app = Fastify({ logger: true });
 
-app.use(express.json());
-
-app.get("/health", (_req, res) => {
-  res.json({ ok: true });
+app.setErrorHandler((err, req, reply) => {
+  const status = (err as { statusCode?: number }).statusCode;
+  if (status && status < 500) {
+    reply.status(status).send({ error: (err as Error).message });
+    return;
+  }
+  req.log.error(err);
+  reply.status(500).send({ error: "Internal server error" });
 });
 
-app.use("/items", itemsRouter);
+await app.register(helmet);
 
-// Express 5 forwards rejected promises from async handlers here automatically.
-const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
-  console.error(err);
-  res.status(500).json({ error: "Internal server error" });
-};
-app.use(errorHandler);
+app.get("/health", async () => ({ ok: true }));
+
+await app.register(itemsRoutes, { prefix: "/items" });

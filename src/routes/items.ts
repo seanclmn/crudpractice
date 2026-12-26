@@ -1,59 +1,51 @@
-import { Router } from "express";
+import type { FastifyPluginAsync } from "fastify";
 import { pool } from "../db.js";
-
-export const itemsRouter = Router();
 
 // Example resource — copy this file as a template for your own.
 
-itemsRouter.get("/", async (_req, res) => {
-  const { rows } = await pool.query("SELECT * FROM items ORDER BY id");
-  res.json(rows);
-});
+type IdParams = { id: string };
+type ItemBody = { name?: unknown; description?: unknown } | undefined;
 
-itemsRouter.get("/:id", async (req, res) => {
-  const { rows } = await pool.query("SELECT * FROM items WHERE id = $1", [req.params.id]);
-  if (rows.length === 0) {
-    res.status(404).json({ error: "Not found" });
-    return;
-  }
-  res.json(rows[0]);
-});
+export const itemsRoutes: FastifyPluginAsync = async (app) => {
+  app.get("/", async () => {
+    const { rows } = await pool.query("SELECT * FROM items ORDER BY id");
+    return rows;
+  });
 
-itemsRouter.post("/", async (req, res) => {
-  const { name, description } = req.body ?? {};
-  if (typeof name !== "string" || name.trim() === "") {
-    res.status(400).json({ error: "name is required" });
-    return;
-  }
-  const { rows } = await pool.query(
-    "INSERT INTO items (name, description) VALUES ($1, $2) RETURNING *",
-    [name, description ?? null],
-  );
-  res.status(201).json(rows[0]);
-});
+  app.get<{ Params: IdParams }>("/:id", async (req, reply) => {
+    const { rows } = await pool.query("SELECT * FROM items WHERE id = $1", [req.params.id]);
+    if (rows.length === 0) return reply.status(404).send({ error: "Not found" });
+    return rows[0];
+  });
 
-itemsRouter.put("/:id", async (req, res) => {
-  const { name, description } = req.body ?? {};
-  if (typeof name !== "string" || name.trim() === "") {
-    res.status(400).json({ error: "name is required" });
-    return;
-  }
-  const { rows } = await pool.query(
-    "UPDATE items SET name = $1, description = $2 WHERE id = $3 RETURNING *",
-    [name, description ?? null, req.params.id],
-  );
-  if (rows.length === 0) {
-    res.status(404).json({ error: "Not found" });
-    return;
-  }
-  res.json(rows[0]);
-});
+  app.post<{ Body: ItemBody }>("/", async (req, reply) => {
+    const { name, description } = req.body ?? {};
+    if (typeof name !== "string" || name.trim() === "") {
+      return reply.status(400).send({ error: "name is required" });
+    }
+    const { rows } = await pool.query(
+      "INSERT INTO items (name, description) VALUES ($1, $2) RETURNING *",
+      [name, description ?? null],
+    );
+    return reply.status(201).send(rows[0]);
+  });
 
-itemsRouter.delete("/:id", async (req, res) => {
-  const { rowCount } = await pool.query("DELETE FROM items WHERE id = $1", [req.params.id]);
-  if (rowCount === 0) {
-    res.status(404).json({ error: "Not found" });
-    return;
-  }
-  res.status(204).end();
-});
+  app.put<{ Params: IdParams; Body: ItemBody }>("/:id", async (req, reply) => {
+    const { name, description } = req.body ?? {};
+    if (typeof name !== "string" || name.trim() === "") {
+      return reply.status(400).send({ error: "name is required" });
+    }
+    const { rows } = await pool.query(
+      "UPDATE items SET name = $1, description = $2 WHERE id = $3 RETURNING *",
+      [name, description ?? null, req.params.id],
+    );
+    if (rows.length === 0) return reply.status(404).send({ error: "Not found" });
+    return rows[0];
+  });
+
+  app.delete<{ Params: IdParams }>("/:id", async (req, reply) => {
+    const { rowCount } = await pool.query("DELETE FROM items WHERE id = $1", [req.params.id]);
+    if (rowCount === 0) return reply.status(404).send({ error: "Not found" });
+    return reply.status(204).send();
+  });
+};
